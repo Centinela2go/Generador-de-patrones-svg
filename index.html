@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patrón de Líneas Diagonales - MapLibre</title>
+    <script src="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+        }
+
+        .controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+            width: 260px;
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        input[type="range"] {
+            width: 100%;
+        }
+
+        .value-display {
+            display: inline-block;
+            width: 40px;
+            text-align: right;
+            font-weight: bold;
+        }
+
+        h3 {
+            margin-top: 0;
+            color: #333;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+        }
+
+        button {
+            background-color: #3388ff;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        button:hover {
+            background-color: #2a72d6;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+    <div class="controls">
+        <h3>Controles de Patrón</h3>
+
+    </div>
+    <script src="./fillPattern.js"></script>
+    <script>
+        function createMinSvgHatchPattern(spacing, angle, size) {
+            var d = Math.round(spacing);
+            var a = Math.round(((angle || 0) - 90) % 360);
+            a *= Math.PI / 180;
+            if (a > 180) {
+                a -= 360;
+            }
+            var cos = Math.cos(a);
+            var sin = Math.sin(a);
+            var width;
+            var height;
+            var lines;
+            var repeat;
+
+            if (Math.abs(sin) < 0.0001) {
+                width = pat.height = d;
+                lines = [[0, 0.5, d, 0.5]];
+                repeat = [[0, 0], [0, d]];
+            } else if (Math.abs(cos) < 0.0001) {
+                width = height = d;
+                lines = [[0.5, 0, 0.5, d]];
+                repeat = [[0, 0], [d, 0]];
+            } else {
+                var w = width = Math.round(Math.abs(d / sin)) || 1;
+                var h = height = Math.round(Math.abs(d / cos)) || 1;
+                if (cos * sin > 0) {
+                    lines = [[-w, -h, 2 * w, 2 * h]];
+                    repeat = [[0, 0], [w, 0], [0, h]];
+                } else {
+                    lines = [[2 * w, -h, -w, 2 * h]];
+                    repeat = [[0, 0], [-w, 0], [0, h]];
+                }
+            }
+            var stroke = size === 0 ? 0 : size || 4;
+            const svgNS = "http://www.w3.org/2000/svg";
+
+            const svg = document.createElementNS(svgNS, "svg");
+            svg.setAttribute("width", width);
+            svg.setAttribute("height", height);
+
+            // svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+            // Color y grosor de las líneas
+            const lineColor = "#000";
+            const lineWidth = stroke || 1;
+            const lineCap = "round";
+
+            // Ejemplo de línea (puedes agregar más paths según tu patrón)
+
+
+
+            for (var i = 0; i < lines.length; i++) {
+                for (var r = 0; r < repeat.length; r++) {
+
+                    var li = lines[i];
+                    var repeatX = repeat[r][0];
+                    var repeatY = repeat[r][1];
+
+                    // Construir el atributo "d" del path
+                    var d = `M ${li[0] + repeatX},${li[1] + repeatY}`;
+                    for (var k = 2; k < li.length; k += 2) {
+                        d += ` L ${li[k] + repeatX},${li[k + 1] + repeatY}`;
+                    }
+
+                    // Crear path SVG
+                    var path = document.createElementNS(svgNS, "path");
+                    path.setAttribute("d", d);
+                    path.setAttribute("stroke", stroke ? lineColor : "none");
+                    path.setAttribute("stroke-width", stroke || 1);
+                    path.setAttribute("stroke-linecap", lineCap);
+
+                    svg.appendChild(path);
+                }
+            }
+
+            const serializer = new XMLSerializer();
+            const svgText = serializer.serializeToString(svg);
+            return svgText;
+        }
+
+
+        // const svgText = createMinSvgHatchPattern(10, 80, 2);
+        var options = {
+            angle: 80,
+            size: 1,
+            spacing: 4,
+            pattern: 'hatch',
+            color: '#000',
+            stroke: 1
+        }
+        const svg = patternSvg(options);
+      
+        console.log(svg);
+    </script>
+</body>
+
+</html>
