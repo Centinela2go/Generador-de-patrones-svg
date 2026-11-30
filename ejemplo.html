@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ejemplo: zonificación con patrones SVG - MapLibre</title>
+    <!--
+        Ejemplo de uso de fillPattern.js con MapLibre GL JS:
+        cada zona tiene su propio patrón (fill-pattern) y se puede editar con un clic.
+    -->
+    <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" rel="stylesheet" />
+    <style>
+        body {
+            margin: 0;
+            font-family: system-ui, sans-serif;
+            font-size: 13px;
+        }
+
+        #map {
+            position: absolute;
+            inset: 0;
+        }
+
+        .panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 1;
+            width: 280px;
+            max-height: calc(100vh - 44px);
+            overflow-y: auto;
+            background: white;
+            padding: 12px 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        h3 {
+            margin: 0 0 4px;
+            color: #333;
+        }
+
+        h4 {
+            margin: 14px 0 6px;
+            padding-top: 10px;
+            border-top: 1px solid #eee;
+            color: #333;
+        }
+
+        .lead {
+            margin: 0 0 8px;
+            color: #666;
+        }
+
+        /* Leyenda */
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            padding: 5px;
+            margin-bottom: 4px;
+            border: 2px solid transparent;
+            border-radius: 6px;
+            background: none;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .legend-item:hover {
+            background: #f3f6fa;
+        }
+
+        .legend-item.selected {
+            border-color: #e8890c;
+            background: #fff7ec;
+        }
+
+        .swatch {
+            flex: none;
+            width: 48px;
+            height: 32px;
+            border: 1px solid #888;
+            border-radius: 3px;
+            background-color: #fff;
+        }
+
+        .legend-item small {
+            display: block;
+            color: #666;
+        }
+
+        /* Controles */
+        .control-group {
+            margin-bottom: 9px;
+        }
+
+        .control-group.disabled {
+            opacity: 0.4;
+        }
+
+        .control-group.disabled input {
+            cursor: not-allowed;
+        }
+
+        label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 3px;
+            font-weight: bold;
+        }
+
+        select,
+        input[type="range"],
+        input[type="color"] {
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        input[type="color"] {
+            height: 28px;
+            padding: 0;
+        }
+
+        .hint {
+            display: block;
+            color: #666;
+            min-height: 1em;
+        }
+
+        #status {
+            margin-top: 8px;
+            min-height: 1.2em;
+            color: #555;
+        }
+
+        #status.error {
+            color: #c00;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <div class="panel">
+        <h3>Zonificación de ejemplo</h3>
+        <p class="lead">Haz clic en una zona del mapa o de la leyenda para editar su patrón.</p>
+
+        <div id="legend"></div>
+
+        <h4>Zona: <span id="zoneName">—</span></h4>
+        <div class="control-group">
+            <label for="pattern">Patrón</label>
+            <select id="pattern"></select>
+        </div>
+        <div class="control-group" id="group-spacing">
+            <label for="spacing">Espaciado <span id="spacingValue"></span></label>
+            <input type="range" id="spacing" min="2" max="40" step="1" value="10">
+        </div>
+        <div class="control-group" id="group-size">
+            <label for="size">Tamaño / grosor <span id="sizeValue"></span></label>
+            <input type="range" id="size" min="0" max="10" step="0.5" value="2">
+        </div>
+        <div class="control-group" id="group-angle">
+            <label for="angle">Ángulo <span id="angleValue"></span></label>
+            <input type="range" id="angle" min="0" max="180" step="1" value="0">
+            <small class="hint" id="angleHint"></small>
+        </div>
+        <div class="control-group">
+            <label for="color">Color</label>
+            <input type="color" id="color" value="#000000">
+        </div>
+        <div id="status"></div>
+    </div>
+
+    <script src="./fillPattern.js"></script>
+    <script src="./hatchPattern.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+
+        /* ------------------------------------------------------------------
+         * Datos de ejemplo: 6 zonas ficticias (coordenadas lon/lat) y el
+         * patrón inicial de cada una. `options` es lo que recibe patternSvg().
+         * ------------------------------------------------------------------ */
+        const ZONES = [
+            {
+                id: 'bosque', name: 'Bosque',
+                coords: [[-28, 3], [-26, 15], [-12, 16], [-10, 3], [-28, 3]],
+                options: { pattern: 'forest2', spacing: 10, size: 2, angle: 0, color: '#2e7d32' }
+            },
+            {
+                id: 'agua', name: 'Lago',
+                coords: [[-10, 3], [-12, 16], [4, 17], [6, 3], [-10, 3]],
+                options: { pattern: 'wave', spacing: 10, size: 2, angle: 0, color: '#1565c0' }
+            },
+            {
+                id: 'cultivo', name: 'Cultivos',
+                coords: [[6, 3], [4, 17], [24, 15], [26, 3], [6, 3]],
+                options: { pattern: 'hatch', spacing: 7, size: 2, angle: 45, color: '#9a7400' }
+            },
+            {
+                id: 'pantano', name: 'Pantano',
+                coords: [[-28, 2], [-10, 2], [-12, -14], [-27, -15], [-28, 2]],
+                options: { pattern: 'swamp', spacing: 10, size: 2, angle: 0, color: '#00796b' }
+            },
+            {
+                id: 'urbano', name: 'Zona urbana',
+                coords: [[-10, 2], [6, 2], [8, -15], [-12, -14], [-10, 2]],
+                options: { pattern: 'brick', spacing: 10, size: 2, angle: 0, color: '#555555' }
+            },
+            {
+                id: 'roca', name: 'Roca',
+                coords: [[6, 2], [26, 2], [27, -14], [8, -15], [6, 2]],
+                options: { pattern: 'rock', spacing: 10, size: 2, angle: 0, color: '#6d4c41' }
+            }
+        ];
+
+        const zoneById = Object.fromEntries(ZONES.map((z) => [z.id, z]));
+        const ratio = window.devicePixelRatio || 1;
+        let selectedId = null;
+
+        const status = (msg, isError) => {
+            $('status').textContent = msg;
+            $('status').className = isError ? 'error' : '';
+        };
+
+        /* ------------------------------------------------------------------
+         * Puente patrón -> MapLibre
+         * ------------------------------------------------------------------ */
+
+        // Cada zona usa un id de imagen distinto en cada cambio, así nunca choca con hasImage()
+        let imageCounter = 0;
+
+        /** Genera la imagen del patrón de una zona y la registra en el mapa. Devuelve su id. */
+        async function registerPattern(zone) {
+            const img = await patternImage(zone.options, ratio);
+            const imageId = `patron-${zone.id}-${++imageCounter}`;
+            if (!map.hasImage(imageId)) map.addImage(imageId, img, { pixelRatio: ratio });
+            return imageId;
+        }
+
+        /**
+         * Quita una imagen cuando el mapa queda en reposo. MapLibre hace un fundido entre el
+         * patrón anterior y el nuevo; si se borra antes, avisa de "imagen no encontrada".
+         */
+        function removeImageWhenIdle(imageId) {
+            map.once('idle', () => { if (map.hasImage(imageId)) map.removeImage(imageId); });
+        }
+
+        /** Aplica el patrón actual de la zona a su capa y descarta la imagen anterior. */
+        async function refreshZone(zone) {
+            const seq = (zone.seq = (zone.seq || 0) + 1);   // descarta respuestas antiguas
+            try {
+                const imageId = await registerPattern(zone);
+                if (seq !== zone.seq) { map.removeImage(imageId); return; }
+                map.setPaintProperty('zona-' + zone.id, 'fill-pattern', imageId);
+                map.setPaintProperty('fondo-' + zone.id, 'fill-color', zone.options.color);
+                if (zone.imageId) removeImageWhenIdle(zone.imageId);
+                zone.imageId = imageId;
+                status('');
+            } catch (err) {
+                console.error(err);
+                status(err.message, true);
+            }
+            renderSwatch(zone);
+        }
+
+        /* ------------------------------------------------------------------
+         * Leyenda y editor
+         * ------------------------------------------------------------------ */
+        function renderSwatch(zone) {
+            const el = document.querySelector(`[data-zone="${zone.id}"] .swatch`);
+            if (!el) return;
+            const pat = getPattern(zone.options);
+            const svg = renderPatternSvg(pat, zone.options.color);
+            el.style.background = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}") 0 0 / ${pat.width}px ${pat.height}px`;
+            el.nextElementSibling.querySelector('small').textContent = zone.options.pattern;
+        }
+
+        function buildLegend() {
+            ZONES.forEach((zone) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'legend-item';
+                btn.dataset.zone = zone.id;
+                btn.innerHTML = `<span class="swatch"></span><span>${zone.name}<small></small></span>`;
+                btn.addEventListener('click', () => selectZone(zone.id));
+                $('legend').appendChild(btn);
+                renderSwatch(zone);
+            });
+        }
+
+        /** Bloquea los rangos que el patrón no usa (ver getPatternParams en fillPattern.js). */
+        function applyParams(name) {
+            const params = getPatternParams(name);
+            ['spacing', 'size', 'angle'].forEach((key) => {
+                const enabled = Boolean(params[key]);
+                $(key).disabled = !enabled;
+                $('group-' + key).classList.toggle('disabled', !enabled);
+                $('group-' + key).title = enabled ? '' : `El patrón "${name}" no usa este parámetro`;
+            });
+            $('angleHint').textContent = params.angle === 'toggle' ? 'Solo distingue 0° de cualquier otro valor' : '';
+        }
+
+        function showValues(o) {
+            $('spacingValue').textContent = o.spacing;
+            $('sizeValue').textContent = o.size;
+            $('angleValue').textContent = o.angle + '°';
+        }
+
+        function selectZone(id) {
+            selectedId = id;
+            const zone = zoneById[id];
+            const o = zone.options;
+            $('zoneName').textContent = zone.name;
+            $('pattern').value = o.pattern;
+            $('spacing').value = o.spacing;
+            $('size').value = o.size;
+            $('angle').value = o.angle;
+            $('color').value = o.color;
+            showValues(o);
+            applyParams(o.pattern);
+            document.querySelectorAll('.legend-item').forEach((el) => {
+                el.classList.toggle('selected', el.dataset.zone === id);
+            });
+            if (map.getLayer('seleccion')) map.setFilter('seleccion', ['==', ['get', 'id'], id]);
+        }
+
+        // Cualquier cambio en los controles modifica la zona seleccionada
+        function onControlInput() {
+            if (!selectedId) return;
+            const zone = zoneById[selectedId];
+            zone.options = {
+                pattern: $('pattern').value,
+                spacing: Number($('spacing').value),
+                size: Number($('size').value),
+                angle: Number($('angle').value),
+                color: $('color').value
+            };
+            showValues(zone.options);
+            applyParams(zone.options.pattern);
+            refreshZone(zone);
+        }
+
+        getPatternNames().forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = opt.textContent = name;
+            $('pattern').appendChild(opt);
+        });
+        ['pattern', 'spacing', 'size', 'angle', 'color'].forEach((id) => $(id).addEventListener('input', onControlInput));
+        buildLegend();
+
+        /* ------------------------------------------------------------------
+         * Mapa (sin mapa base: funciona sin conexión a servidores de tiles)
+         * ------------------------------------------------------------------ */
+        const map = new maplibregl.Map({
+            container: 'map',
+            style: {
+                version: 8,
+                sources: {},
+                layers: [{ id: 'fondo', type: 'background', paint: { 'background-color': '#f4f6f8' } }]
+            },
+            center: [0, 0],
+            zoom: 3
+        });
+        map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+        map.on('load', async () => {
+            // 1) Las imágenes deben existir ANTES de añadir las capas que las usan
+            await Promise.all(ZONES.map(async (zone) => { zone.imageId = await registerPattern(zone); }));
+
+            // 2) Fuente con todas las zonas (cada feature lleva su `id`)
+            map.addSource('zonas', {
+                type: 'geojson',
+                data: {
+                    type: 'FeatureCollection',
+                    features: ZONES.map((z) => ({
+                        type: 'Feature',
+                        properties: { id: z.id, name: z.name },
+                        geometry: { type: 'Polygon', coordinates: [z.coords] }
+                    }))
+                }
+            });
+
+            // 3) Dos capas por zona: un tinte suave de fondo y encima el patrón
+            ZONES.forEach((zone) => {
+                map.addLayer({
+                    id: 'fondo-' + zone.id, type: 'fill', source: 'zonas',
+                    filter: ['==', ['get', 'id'], zone.id],
+                    paint: { 'fill-color': zone.options.color, 'fill-opacity': 0.14 }
+                });
+                map.addLayer({
+                    id: 'zona-' + zone.id, type: 'fill', source: 'zonas',
+                    filter: ['==', ['get', 'id'], zone.id],
+                    paint: { 'fill-pattern': zone.imageId }
+                });
+            });
+
+            // 4) Bordes y contorno de la zona seleccionada
+            map.addLayer({ id: 'bordes', type: 'line', source: 'zonas', paint: { 'line-color': '#444', 'line-width': 1 } });
+            map.addLayer({
+                id: 'seleccion', type: 'line', source: 'zonas', filter: ['==', ['get', 'id'], ''],
+                paint: { 'line-color': '#e8890c', 'line-width': 3.5 }
+            });
+
+            map.fitBounds([[-28, -15], [27, 17]], {
+                padding: { top: 40, bottom: 40, left: 340, right: 50 }, duration: 0
+            });
+
+            // Selección por clic en el mapa
+            const zoneLayers = ZONES.map((z) => 'zona-' + z.id);
+            map.on('click', (e) => {
+                const hit = map.queryRenderedFeatures(e.point, { layers: zoneLayers })[0];
+                if (hit) selectZone(hit.properties.id);
+            });
+            map.on('mousemove', (e) => {
+                map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: zoneLayers }).length ? 'pointer' : '';
+            });
+
+            selectZone('cultivo');
+            window.__mapReady = true;
+        });
+    </script>
+</body>
+
+</html>
