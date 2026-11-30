@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# Herramientas de IA / asistentes de código
+# ---------------------------------------------------------------------------
+# Configuración e instrucciones locales de los agentes: no forman parte del
+# proyecto ni del paquete npm.
+.opencode/
+AGENTS.md
+CLAUDE.md
+.claude/
+.gemini/
+.cursor/
+.cursorrules
+.windsurf/
+.aider*
+.continue/
+.codeium/
+.copilot/
+.github/copilot-instructions.md
+
+# ---------------------------------------------------------------------------
+# Dependencias y artefactos de npm
+# ---------------------------------------------------------------------------
+node_modules/
+*.tgz
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------------------------------------------------------------------------
+# Sistema operativo y editores
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
