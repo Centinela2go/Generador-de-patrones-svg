@@ -1,0 +1,66 @@
+{
+  "name": "svg-fill-patterns",
+  "version": "1.0.0",
+  "description": "Generador de patrones de relleno SVG (rayado, cruces, puntos, ladrillo, grava, bosque…) para usar como fill-pattern en MapLibre GL JS o en cualquier SVG.",
+  "keywords": [
+    "svg",
+    "pattern",
+    "fill-pattern",
+    "hatch",
+    "texture",
+    "map",
+    "maplibre",
+    "mapbox",
+    "geometry",
+    "gis"
+  ],
+  "license": "MIT",
+  "author": "Orlando Cana",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Centinela2go/Generador-de-patrones-svg.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Centinela2go/Generador-de-patrones-svg/issues"
+  },
+  "homepage": "https://github.com/Centinela2go/Generador-de-patrones-svg#readme",
+  "main": "./index.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "unpkg": "./fillPattern.js",
+  "jsdelivr": "./fillPattern.js",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js",
+      "default": "./index.js"
+    },
+    "./fillPattern.js": {
+      "types": "./fillPattern.d.ts",
+      "default": "./fillPattern.js"
+    },
+    "./hatchPattern.js": {
+      "types": "./hatchPattern.d.ts",
+      "default": "./hatchPattern.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.mjs",
+    "index.d.ts",
+    "fillPattern.js",
+    "fillPattern.d.ts",
+    "hatchPattern.js",
+    "hatchPattern.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "pack:check": "npm pack --dry-run"
+  }
+}
