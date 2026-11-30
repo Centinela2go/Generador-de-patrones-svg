@@ -72,7 +72,7 @@ var patterns = {
         stroke: 1,
         repeat: [[0, 0], [10, 6], [10, -6], [-10, -6]]
     },
-    "cemetry": {
+    "cemetery": {
         width: 15,
         height: 19,
         lines: [[0, 3.5, 7, 3.5], [3.5, 0, 3.5, 10],
@@ -319,20 +319,167 @@ var patterns = {
     }
 };
 
+/* ==========================================================================
+ * Generación del SVG
+ *
+ * Las funciones de abajo NO dependen del DOM: construyen el SVG como texto.
+ * Solo `patternImage` usa APIs del navegador (Image).
+ * ========================================================================== */
+
+/** Color usado cuando no se indica `options.color`. */
+var DEFAULT_PATTERN_COLOR = '#000';
+
+/** Tolerancia para decidir si un ángulo es horizontal/vertical. */
+var HATCH_EPSILON = 0.0001;
+
+/** Escapa un valor para usarlo dentro de un atributo XML entre comillas. */
+function escapeXmlAttr(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+}
+
+/** Redondea a 3 decimales y evita ruido de coma flotante (0.30000000000000004). */
+function fmt(n) {
+    return String(Math.round(n * 1000) / 1000);
+}
+
+/** Lista los nombres de patrón disponibles en el catálogo. */
+function getPatternNames() {
+    return Object.keys(patterns);
+}
+
+/**
+ * Parámetros que `getPattern` aplica a cada patrón. Los patrones que no
+ * aparecen aquí usan su geometría fija del catálogo e ignoran `spacing`,
+ * `size` y `angle` (solo `color` afecta a todos).
+ *
+ * `angle` puede ser:
+ *  - 'continuous': cualquier ángulo cambia el resultado (`hatch`).
+ *  - 'toggle': solo distingue 0° de "distinto de 0°" (cuadrícula frente a
+ *    diagonal, o 45° fijo en `cross`).
+ *
+ * Mantén esta tabla sincronizada con el `switch` de `getPattern`.
+ */
+var PATTERN_PARAMS = {
+    hatch: { spacing: true, size: true, angle: 'continuous' },
+    cross: { spacing: true, size: true, angle: 'toggle' },
+    dot: { spacing: true, size: true, angle: 'toggle' },
+    circle: { spacing: true, size: true, angle: 'toggle' },
+    square: { spacing: true, size: true, angle: 'toggle' },
+    tile: { spacing: true, size: true, angle: 'toggle' }
+};
+
+/**
+ * Indica qué opciones admite un patrón; sirve para bloquear en la interfaz
+ * los controles que no le aplican.
+ *
+ * @param {string} name Nombre del patrón.
+ * @returns {{spacing:boolean, size:boolean, angle:(false|'toggle'|'continuous')}}
+ */
+function getPatternParams(name) {
+    var p = Object.prototype.hasOwnProperty.call(PATTERN_PARAMS, name) ? PATTERN_PARAMS[name] : {};
+    return { spacing: !!p.spacing, size: !!p.size, angle: p.angle || false };
+}
+
+/**
+ * Calcula la geometría de un patrón de rayado (`hatch`) o de cruces (`cross`).
+ *
+ * El ángulo se mide en grados desde la vertical; el paso entre líneas es
+ * `spacing` px medido perpendicularmente a las líneas. Para que la celda
+ * repita sin cortes, el ancho y alto se redondean a enteros, por lo que el
+ * ángulo real puede diferir ligeramente del pedido.
+ *
+ * @param {Object}  options
+ * @param {number}  [options.spacing=10] Separación entre líneas (px).
+ * @param {number}  [options.angle=0]    Ángulo en grados.
+ * @param {number}  [options.size=4]     Grosor de línea (0 = sin línea).
+ * @param {boolean} [options.cross=false] Dibuja las dos diagonales / ortogonales.
+ * @returns {{width:number,height:number,lines:number[][],repeat:number[][],stroke:number}}
+ */
+function getHatchGeometry(options) {
+    options = options || {};
+    var d = Math.round(options.spacing) || 10;
+    var isCross = options.cross === true;
+    var a = (Math.round(options.angle || 0) - 90) * Math.PI / 180;
+    var cos = Math.cos(a);
+    var sin = Math.sin(a);
+    var width, height, lines, repeat;
+
+    if (Math.abs(sin) < HATCH_EPSILON || Math.abs(cos) < HATCH_EPSILON) {
+        // Líneas horizontales (sin≈0) o verticales (cos≈0)
+        width = height = d;
+        var horizontal = [0, 0.5, d, 0.5];
+        var vertical = [0.5, 0, 0.5, d];
+        if (isCross) {
+            lines = [horizontal, vertical];
+            repeat = [[0, 0], [d, 0], [0, d]];
+        } else if (Math.abs(sin) < HATCH_EPSILON) {
+            lines = [horizontal];
+            repeat = [[0, 0], [0, d]];
+        } else {
+            lines = [vertical];
+            repeat = [[0, 0], [d, 0]];
+        }
+    } else {
+        // Diagonales: la celda mide w×h y la línea va de esquina a esquina
+        width = Math.round(Math.abs(d / sin)) || 1;
+        height = Math.round(Math.abs(d / cos)) || 1;
+        if (isCross) {
+            lines = [[-width, -height, 2 * width, 2 * height], [2 * width, -height, -width, 2 * height]];
+            repeat = [[0, 0]];
+        } else if (cos * sin > 0) {
+            lines = [[-width, -height, 2 * width, 2 * height]];
+            repeat = [[0, 0], [width, 0], [0, height]];
+        } else {
+            lines = [[2 * width, -height, -width, 2 * height]];
+            repeat = [[0, 0], [-width, 0], [0, height]];
+        }
+    }
+
+    return {
+        width: width,
+        height: height,
+        lines: lines,
+        repeat: repeat,
+        stroke: options.size === 0 ? 0 : options.size || 4
+    };
+}
+
+/**
+ * Devuelve la definición del patrón (ancho, alto, líneas, círculos...) ya
+ * ajustada a las opciones. Trabaja sobre una COPIA: el catálogo `patterns`
+ * y el objeto `options` nunca se modifican.
+ *
+ * @param {Object} options
+ * @param {string} options.pattern Nombre en el catálogo.
+ * @param {number} [options.spacing]
+ * @param {number} [options.size]
+ * @param {number} [options.angle]
+ */
 function getPattern(options) {
-    var pat = patterns[options.pattern]
-        || patterns.dot;
+    options = options || {};
+    var name = options.pattern;
+    if (!Object.prototype.hasOwnProperty.call(patterns, name)) {
+        console.warn('Patrón desconocido "' + name + '", se usa "dot".');
+        name = 'dot';
+    }
+    var pat = JSON.parse(JSON.stringify(patterns[name]));
     var d = Math.round(options.spacing) || 10;
     var size;
-    switch (options.pattern) {
+
+    switch (name) {
         case 'dot':
-        // fallsthrough
+        // fallthrough
         case 'circle': {
             size = options.size === 0 ? 0 : options.size / 2 || 2;
             if (!options.angle) {
                 pat.width = pat.height = d;
                 pat.circles = [[d / 2, d / 2, size]];
-                if (options.pattern == 'circle') {
+                if (name === 'circle') {
                     pat.circles = pat.circles.concat([
                         [d / 2 + d, d / 2, size],
                         [d / 2 - d, d / 2, size],
@@ -347,7 +494,7 @@ function getPattern(options) {
             } else {
                 d = pat.width = pat.height = Math.round(d * 1.4);
                 pat.circles = [[d / 4, d / 4, size], [3 * d / 4, 3 * d / 4, size]];
-                if (options.pattern == 'circle') {
+                if (name === 'circle') {
                     pat.circles = pat.circles.concat([
                         [d / 4 + d, d / 4, size],
                         [d / 4, d / 4 + d, size],
@@ -361,127 +508,147 @@ function getPattern(options) {
             break;
         }
         case 'tile':
-        // fallsthrough
+        // fallthrough
         case 'square': {
             size = options.size === 0 ? 0 : options.size / 2 || 2;
+            pat.width = pat.height = d;
             if (!options.angle) {
-                pat.width = pat.height = d;
                 pat.lines = [[d / 2 - size, d / 2 - size, d / 2 + size, d / 2 - size, d / 2 + size, d / 2 + size, d / 2 - size, d / 2 + size, d / 2 - size, d / 2 - size]];
             } else {
-                pat.width = pat.height = d;
                 pat.lines = [[d / 2 - size, d / 2, d / 2, d / 2 - size, d / 2 + size, d / 2, d / 2, d / 2 + size, d / 2 - size, d / 2]];
             }
-            if (options.pattern == 'square')
+            if (name === 'square') {
                 pat.repeat = [[0, 0], [0, d], [d, 0], [0, -d], [-d, 0], [-d, -d], [d, d], [-d, d], [d, -d]];
-            break;
-        }
-        case 'cross': {
-            if (options.angle)
-                options.angle = 45;
-        }
-        case 'hatch': {
-            var a = Math.round(((options.angle || 0) - 90) % 360);
-            if (a > 180)
-                a -= 360;
-            a *= Math.PI / 180;
-            var cos = Math.cos(a);
-            var sin = Math.sin(a);
-            if (Math.abs(sin) < 0.0001) {
-                pat.width = pat.height = d;
-                pat.lines = [[0, 0.5, d, 0.5]];
-                pat.repeat = [[0, 0], [0, d]];
-            } else if (Math.abs(cos) < 0.0001) {
-                pat.width = pat.height = d;
-                pat.lines = [[0.5, 0, 0.5, d]];
-                pat.repeat = [[0, 0], [d, 0]];
-                if (options.pattern == 'cross') {
-                    pat.lines.push([0, 0.5, d, 0.5]);
-                    pat.repeat.push([0, d]);
-                }
-            } else {
-                var w = pat.width = Math.round(Math.abs(d / sin)) || 1;
-                var h = pat.height = Math.round(Math.abs(d / cos)) || 1;
-                if (options.pattern == 'cross') {
-                    pat.lines = [[-w, -h, 2 * w, 2 * h], [2 * w, -h, -w, 2 * h]];
-                    pat.repeat = [[0, 0]];
-                } else if (cos * sin > 0) {
-                    pat.lines = [[-w, -h, 2 * w, 2 * h]];
-                    pat.repeat = [[0, 0], [w, 0], [0, h]];
-                } else {
-                    pat.lines = [[2 * w, -h, -w, 2 * h]];
-                    pat.repeat = [[0, 0], [-w, 0], [0, h]];
-                }
-
             }
-            pat.stroke = options.size === 0 ? 0 : options.size || 4;
             break;
         }
-        default: break;
+        case 'cross':
+        // fallthrough
+        case 'hatch': {
+            var isCross = name === 'cross';
+            var geometry = getHatchGeometry({
+                spacing: d,
+                // `cross` solo admite ortogonal (0°) o diagonal (45°)
+                angle: isCross ? (options.angle ? 45 : 0) : options.angle,
+                size: options.size,
+                cross: isCross
+            });
+            pat.width = geometry.width;
+            pat.height = geometry.height;
+            pat.lines = geometry.lines;
+            pat.repeat = geometry.repeat;
+            pat.stroke = geometry.stroke;
+            break;
+        }
+        default:
+            // Resto del catálogo: se usa su geometría fija
+            break;
     }
     return pat;
 }
 
-function patternSvg(options) {
-    options = options || {};
-    var pat = getPattern(options);
+/**
+ * Convierte una definición de patrón (salida de `getPattern`) en texto SVG.
+ *
+ * - `pat.stroke` activa el trazo (valor = grosor) y `pat.fill` el relleno.
+ * - Cada polilínea se repite en todos los desplazamientos de `pat.repeat`;
+ *   los círculos se dibujan una sola vez.
+ *
+ * @param {Object} pat   Definición de patrón.
+ * @param {string} [color='#000'] Color de trazo y relleno.
+ * @returns {string} SVG completo (con `xmlns` y `viewBox`).
+ */
+function renderPatternSvg(pat, color) {
+    var c = escapeXmlAttr(color || DEFAULT_PATTERN_COLOR);
+    var fill = pat.fill ? c : 'none';
+    var stroke = pat.stroke ? c : 'none';
+    var strokeAttrs = pat.stroke
+        ? ' stroke-width="' + fmt(pat.stroke) + '" stroke-linecap="round" stroke-linejoin="round"'
+        : '';
+    var style = ' fill="' + fill + '" stroke="' + stroke + '"' + strokeAttrs;
+    var w = fmt(pat.width);
+    var h = fmt(pat.height);
+    var body = '';
+    var i, r, k;
 
-    const svgNS = "http://www.w3.org/2000/svg";
-
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("width", pat.width);
-    svg.setAttribute("height", pat.height);
-
-    // svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-
-    // Color y grosor de las líneas
-    // const lineColor = "#000";
-    // const lineWidth = stroke || 1;
-    // const lineCap = "round";
-
-    if (pat.circles) {
-        for (i = 0; i < pat.circles.length; i++) {
-            var ci = pat.circles[i];
-            var circle = document.createElementNS(svgNS, "circle");
-            circle.setAttribute("cx", ci[0]); // centro en x
-            circle.setAttribute("cy", ci[1]); // centro en y
-            circle.setAttribute("r", ci[2]);   // radio
-            // circle.setAttribute("fill", "skyblue");
-            // circle.setAttribute("stroke", "navy");
-            // circle.setAttribute("stroke-width", "4");
-
+    // Sin relleno ni trazo no hay nada visible que dibujar
+    if (fill !== 'none' || stroke !== 'none') {
+        if (pat.circles) {
+            for (i = 0; i < pat.circles.length; i++) {
+                var ci = pat.circles[i];
+                if (ci[2] <= 0) continue;
+                body += '<circle cx="' + fmt(ci[0]) + '" cy="' + fmt(ci[1]) + '" r="' + fmt(ci[2]) + '"' + style + '/>';
+            }
         }
-    }
-    if (!pat.repeat) {
-        pat.repeat = [[0, 0]];
-    }
-
-    if (pat.lines) {
-        for (var i = 0; i < pat.lines.length; i++) {
-            for (var r = 0; r < pat.repeat.length; r++) {
-
+        if (pat.lines) {
+            var repeat = pat.repeat || [[0, 0]];
+            for (i = 0; i < pat.lines.length; i++) {
                 var li = pat.lines[i];
-                var repeatX = pat.repeat[r][0];
-                var repeatY = pat.repeat[r][1];
-
-                // Construir el atributo "d" del path
-                var d = `M ${li[0] + repeatX},${li[1] + repeatY}`;
-                for (var k = 2; k < li.length; k += 2) {
-                    d += ` L ${li[k] + repeatX},${li[k + 1] + repeatY}`;
+                for (r = 0; r < repeat.length; r++) {
+                    var dx = repeat[r][0];
+                    var dy = repeat[r][1];
+                    var pathData = 'M' + fmt(li[0] + dx) + ' ' + fmt(li[1] + dy);
+                    for (k = 2; k < li.length; k += 2) {
+                        pathData += 'L' + fmt(li[k] + dx) + ' ' + fmt(li[k + 1] + dy);
+                    }
+                    body += '<path d="' + pathData + '"' + style + '/>';
                 }
-
-                // Crear path SVG
-                var path = document.createElementNS(svgNS, "path");
-                path.setAttribute("d", d);
-                path.setAttribute("stroke", pat.stroke ? options.color: "none");
-                path.setAttribute("stroke-width", pat.stroke);
-                path.setAttribute("stroke-linecap", "round");
-
-                svg.appendChild(path);
             }
         }
     }
 
-    const serializer = new XMLSerializer();
-    const svgText = serializer.serializeToString(svg);
-    return svgText;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h +
+        '" viewBox="0 0 ' + w + ' ' + h + '">' + body + '</svg>';
+}
+
+/**
+ * Genera el SVG (texto) de un patrón.
+ *
+ * @param {Object} options
+ * @param {string} options.pattern Nombre en el catálogo (ver `getPatternNames`).
+ * @param {number} [options.spacing=10] Separación entre elementos (px).
+ * @param {number} [options.size]  Grosor de línea o diámetro, según el patrón.
+ * @param {number} [options.angle] Ángulo en grados.
+ * @param {string} [options.color='#000'] Color.
+ * @returns {string}
+ */
+function patternSvg(options) {
+    options = options || {};
+    return renderPatternSvg(getPattern(options), options.color);
+}
+
+/**
+ * (Solo navegador) Convierte un patrón en un `HTMLImageElement` listo para
+ * `map.addImage(id, imagen, { pixelRatio })` de MapLibre.
+ *
+ * @param {Object} options Igual que `patternSvg`.
+ * @param {number} [pixelRatio=1] Usa `window.devicePixelRatio` para pantallas HiDPI.
+ * @returns {Promise<HTMLImageElement & {pixelRatio:number}>}
+ */
+function patternImage(options, pixelRatio) {
+    options = options || {};
+    var ratio = pixelRatio || 1;
+    var pat = getPattern(options);
+    var svg = renderPatternSvg(pat, options.color);
+    return new Promise(function (resolve, reject) {
+        var img = new Image(Math.round(pat.width * ratio), Math.round(pat.height * ratio));
+        img.onload = function () { resolve(img); };
+        img.onerror = function () { reject(new Error('No se pudo cargar el SVG del patrón "' + options.pattern + '"')); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    });
+}
+
+/* Export para Node/CommonJS y bundlers. Con <script> en el navegador no se
+ * ejecuta (no existe `module`), así que las funciones siguen siendo globales. */
+if (typeof module === 'object' && module !== null && module.exports) {
+    module.exports = {
+        patterns: patterns,
+        getPatternNames: getPatternNames,
+        getPatternParams: getPatternParams,
+        getHatchGeometry: getHatchGeometry,
+        getPattern: getPattern,
+        renderPatternSvg: renderPatternSvg,
+        patternSvg: patternSvg,
+        patternImage: patternImage
+    };
 }
